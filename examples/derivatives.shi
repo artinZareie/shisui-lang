@@ -1,0 +1,6 @@
+trust_me df(sin, x)  = cos(x)
+trust_me df(cos, x)  = -sin(x)
+trust_me df(exp, x)  = exp(x)
+trust_me df(ln,  x)  = 1.0 / x
+trust_me df(abs, x)  = if x < 0.0 then -1.0 else 1.0
+trust_me df(sqrt, x) = 1.0 / (2.0 * sqrt(x))

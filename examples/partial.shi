@@ -1,0 +1,5 @@
+f2(x, y)   = x ^ y
+f2x(x, y)  = df(f2, x)(x, y)      # y * x^(y-1)
+f2y(x, y)  = df(f2, y)(x, y)      # x^y * ln(x)
+
+output = f2x(2.0, 3.0)              # = 12.0

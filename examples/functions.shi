@@ -1,0 +1,8 @@
+f(x) = sin(x) * x + 2.0
+output = f(1.0)                            # ≈ 2.84147
+
+g(x) = let y = 2.0 * x
+           z = y ^ x
+       in sin(z) + y
+
+output = g(1.5)

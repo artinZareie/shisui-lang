@@ -1,0 +1,7 @@
+newton(f, fp, x0) =
+    let fx = f(x0)
+    in if abs(fx) < 0.00001
+       then x0
+       else newton(f, fp, x0 - fx / fp(x0))
+
+output = newton(sin, df(sin, x), 2.0)   # ≈ π

@@ -1,0 +1,2 @@
+relu(x)     = if x > 0.0 then x else 0.0
+relu_d(x)   = df(relu, x)(x)      # → if x > 0.0 then 1.0 else 0.0

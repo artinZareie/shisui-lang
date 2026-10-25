@@ -1,0 +1,5 @@
+h(x)  = sin(x) * x
+h1(x) = df(h, x)(x)              # h'  applied to x
+h2(x) = df(df(h, x), x)(x)       # h'' applied to x
+
+output = h2(1.0)                   # = 2*cos(1) - sin(1) ≈ 0.2391

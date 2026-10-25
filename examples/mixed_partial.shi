@@ -1,0 +1,2 @@
+f3(x, y)     = x*x*y + sin(x*y)
+f3xy(x, y)   = df(df(f3, x), y)(x, y)   # ∂²f/∂y∂x

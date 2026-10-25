@@ -1,0 +1,9 @@
+p(x) = 2.0 * x + 1.0
+q(y) = sin(y) * y
+
+r(x) = let y  = p(x)
+           z  = q(y)
+           dz = df(z, x)         # q'(y) * p'(x), from re-traversal
+       in dz
+
+output = r(0.5)                    # ≈ 0.1542

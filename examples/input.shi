@@ -1,0 +1,4 @@
+output =
+            let x = input
+                y = input
+                in sin(x * y)
