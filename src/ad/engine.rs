@@ -5,6 +5,7 @@ use crate::runtime::{Env, Evaluator, RuntimeError, RuntimeErrorKind, Value};
 use crate::seman::{HirExpr, HirProgram, SymbolId};
 
 use super::dual::{extract_tangent, next_tag, Dual};
+use super::symbolic::{synthesize_symbolic_derivatives, AdMode};
 
 pub struct AdEngine;
 
@@ -112,7 +113,13 @@ pub fn attach_ad(eval: &mut Evaluator<'_>) {
 }
 
 pub fn run_with_ad(program: &HirProgram) -> Result<Option<f64>, RuntimeError> {
-    let mut eval = Evaluator::new(program);
+    run_with_ad_mode(program, AdMode::Symbolic)
+}
+
+pub fn run_with_ad_mode(program: &HirProgram, mode: AdMode) -> Result<Option<f64>, RuntimeError> {
+    let mut lowered = program.clone();
+    synthesize_symbolic_derivatives(&mut lowered, mode);
+    let mut eval = Evaluator::new(&lowered);
     attach_ad(&mut eval);
     eval.run_program()
 }
@@ -121,7 +128,17 @@ pub fn run_with_ad_and_inputs(
     program: &HirProgram,
     inputs: impl IntoIterator<Item = f64>,
 ) -> Result<Vec<f64>, RuntimeError> {
-    let mut eval = Evaluator::with_inputs(program, inputs);
+    run_with_ad_mode_and_inputs(program, AdMode::Symbolic, inputs)
+}
+
+pub fn run_with_ad_mode_and_inputs(
+    program: &HirProgram,
+    mode: AdMode,
+    inputs: impl IntoIterator<Item = f64>,
+) -> Result<Vec<f64>, RuntimeError> {
+    let mut lowered = program.clone();
+    synthesize_symbolic_derivatives(&mut lowered, mode);
+    let mut eval = Evaluator::with_inputs(&lowered, inputs);
     attach_ad(&mut eval);
     eval.run_program()?;
     Ok(eval.outputs().to_vec())
@@ -132,13 +149,28 @@ mod tests {
     use super::*;
     use crate::lexer;
     use crate::parser;
-    use crate::seman;
+    use crate::seman::{self, FuncBodyKind, HirBlock, HirExprKind};
 
-    fn run_src(src: &str, inputs: &[f64]) -> Result<Vec<f64>, RuntimeError> {
+    fn run_src_both_modes(src: &str, inputs: &[f64]) -> Vec<f64> {
         let tokens = lexer::tokenize(src).unwrap();
         let prog = parser::parse(&tokens).unwrap();
         let hir = seman::analyze(&prog).unwrap();
-        run_with_ad_and_inputs(&hir, inputs.iter().copied())
+
+        let sym_outs = run_with_ad_mode_and_inputs(&hir, AdMode::Symbolic, inputs.iter().copied())
+            .expect("Symbolic mode failed");
+        let dual_outs = run_with_ad_mode_and_inputs(&hir, AdMode::Dual, inputs.iter().copied())
+            .expect("Dual mode failed");
+
+        assert_eq!(sym_outs.len(), dual_outs.len());
+        for (s, d) in sym_outs.iter().zip(dual_outs.iter()) {
+            assert!(
+                (s - d).abs() < 1e-9,
+                "Symbolic ({}) and Dual ({}) outputs diverged",
+                s,
+                d
+            );
+        }
+        sym_outs
     }
 
     #[test]
@@ -151,7 +183,7 @@ newton(f, fp, x0) =
        else newton(f, fp, x0 - fx / fp(x0))
 
 output = newton(sin, df(sin, x), 2.0)";
-        let outs = run_src(src, &[]).unwrap();
+        let outs = run_src_both_modes(src, &[]);
         assert_eq!(outs.len(), 1);
         assert!((outs[0] - std::f64::consts::PI).abs() < 1e-6);
     }
@@ -167,7 +199,7 @@ f3xy(x, y) = df(df(f3, x), y)(x, y)
 
 output = h2(1.0)
 output = f3xy(2.0, 3.0)";
-        let outs = run_src(src, &[]).unwrap();
+        let outs = run_src_both_modes(src, &[]);
         assert_eq!(outs.len(), 2);
         let expected_h2 = 2.0 * 1.0_f64.cos() - 1.0_f64.sin();
         assert!((outs[0] - expected_h2).abs() < 1e-10);
@@ -187,7 +219,7 @@ r(x) = let y  = p(x)
        in dz
 
 output = r(0.5)";
-        let outs = run_src(src, &[]).unwrap();
+        let outs = run_src_both_modes(src, &[]);
         assert_eq!(outs.len(), 1);
         let expected = 2.0 * (2.0_f64.sin() + 2.0 * 2.0_f64.cos());
         assert!((outs[0] - expected).abs() < 1e-10);
@@ -205,7 +237,7 @@ output = f2y(2.0, 3.0)
 twice(f, x) = f(f(x))
 smooth(x)   = sin(x) * x + x*x
 output = twice(df(smooth, x), 1.0)";
-        let outs = run_src(src, &[]).unwrap();
+        let outs = run_src_both_modes(src, &[]);
         assert_eq!(outs.len(), 3);
         assert!((outs[0] - 12.0).abs() < 1e-10);
         assert!((outs[1] - (8.0 * 2.0_f64.ln())).abs() < 1e-10);
@@ -219,7 +251,62 @@ output = twice(df(smooth, x), 1.0)";
         let src = "\
 big = 10000000000000000000000000000000000000000
 output = (big + 5) - big";
-        let outs = run_src(src, &[]).unwrap();
+        let outs = run_src_both_modes(src, &[]);
         assert_eq!(outs, vec![5.0]);
+    }
+
+    #[test]
+    fn symbolic_pass_lowers_and_simplifies_second_derivative_to_constant() {
+        let src = "\
+height(t) = 100.0 + 20.0 * t - 4.9 * t^2
+accel(t)  = df(df(height, t), t)(t)
+output    = accel(2.0)";
+        let tokens = lexer::tokenize(src).unwrap();
+        let prog = parser::parse(&tokens).unwrap();
+        let mut hir = seman::analyze(&prog).unwrap();
+        synthesize_symbolic_derivatives(&mut hir, AdMode::Symbolic);
+
+        let d2_def = hir
+            .defs
+            .iter()
+            .find(|d| hir.symbols.get_symbol(d.symbol).name == "$df$$df$height$t$t")
+            .expect("second derivative symbol must exist");
+
+        match &d2_def.body {
+            FuncBodyKind::Explicit(HirBlock::Expr(expr)) => match expr.kind {
+                HirExprKind::FloatLit(v) => assert!((v - (-9.8)).abs() < 1e-10),
+                ref other => panic!("expected simplified FloatLit(-9.8), got {:?}", other),
+            },
+            ref other => panic!("expected Explicit body, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn respects_per_function_dual_and_symbolic_specifiers() {
+        let src = "\
+[[dual]] f(x) = x ^ 3
+[[symbolic]] g(x) = x ^ 3
+output = df(f, x)(2.0) + df(g, x)(2.0)";
+        let tokens = lexer::tokenize(src).unwrap();
+        let prog = parser::parse(&tokens).unwrap();
+        let mut hir = seman::analyze(&prog).unwrap();
+        synthesize_symbolic_derivatives(&mut hir, AdMode::Symbolic);
+
+        let df_f = hir
+            .defs
+            .iter()
+            .find(|d| hir.symbols.get_symbol(d.symbol).name == "$df$f$x")
+            .unwrap();
+        assert!(matches!(df_f.body, FuncBodyKind::AutoDeriv { .. }));
+
+        let df_g = hir
+            .defs
+            .iter()
+            .find(|d| hir.symbols.get_symbol(d.symbol).name == "$df$g$x")
+            .unwrap();
+        assert!(matches!(df_g.body, FuncBodyKind::Explicit(_)));
+
+        let outs = run_with_ad_mode_and_inputs(&hir, AdMode::Symbolic, []).unwrap();
+        assert_eq!(outs, vec![24.0]);
     }
 }
