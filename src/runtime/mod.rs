@@ -6,5 +6,5 @@ pub mod value;
 
 pub use env::Env;
 pub use error::{RuntimeError, RuntimeErrorKind};
-pub use eval::{run, run_with_inputs, Evaluator};
+pub use eval::{Evaluator, run, run_with_inputs};
 pub use value::{Closure, Thunk, Value};

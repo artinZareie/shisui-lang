@@ -9,10 +9,7 @@ use super::types::Type;
 #[derive(Debug, Clone)]
 pub enum FuncBodyKind {
     Explicit(HirBlock),
-    AutoDeriv {
-        target: SymbolId,
-        wrt: String,
-    },
+    AutoDeriv { target: SymbolId, wrt: String },
 }
 
 #[derive(Debug, Clone)]

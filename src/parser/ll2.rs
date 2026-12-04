@@ -1,10 +1,10 @@
 use crate::lexer::{Span, Token, TokenKind};
 
+use super::Parser;
 use super::ast::{
     BinaryOp, Block, Expr, ExprKind, FuncDef, FuncDefKind, Program, Specifier, UnaryOp,
 };
 use super::error::ParseError;
-use super::Parser;
 
 pub struct Ll2Parser<'tok> {
     tokens: &'tok [Token],
@@ -39,7 +39,11 @@ impl<'tok> Ll2Parser<'tok> {
         Span::new(start.start, end.end, start.line, start.column)
     }
 
-    fn expect_kind(&mut self, expected_kind: &TokenKind, desc: &str) -> Result<&'tok Token, ParseError> {
+    fn expect_kind(
+        &mut self,
+        expected_kind: &TokenKind,
+        desc: &str,
+    ) -> Result<&'tok Token, ParseError> {
         let tok = self.peek1();
         if &tok.kind == expected_kind {
             Ok(self.advance())
@@ -500,7 +504,8 @@ mod tests {
         ];
 
         for (idx, src) in examples.iter().enumerate() {
-            let prog = parse_src(src).unwrap_or_else(|e| panic!("example {} failed: {}", idx + 1, e));
+            let prog =
+                parse_src(src).unwrap_or_else(|e| panic!("example {} failed: {}", idx + 1, e));
             assert!(!prog.defs.is_empty());
         }
     }

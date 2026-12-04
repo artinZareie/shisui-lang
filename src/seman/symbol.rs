@@ -13,15 +13,10 @@ pub struct ScopeId(pub usize);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SymbolKind {
     Builtin,
-
     Function,
-
     Parameter,
-
     LetBinding,
-
     SyntheticDeriv,
-
     DerivVar,
 }
 

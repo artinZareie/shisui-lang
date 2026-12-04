@@ -26,13 +26,9 @@ impl TypeScheme {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Type {
     Real,
-
     Int,
-
     Bool,
-
     Func { params: Vec<Type>, ret: Box<Type> },
-
     Var(TypeVarId),
 }
 

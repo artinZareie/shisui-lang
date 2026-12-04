@@ -1,9 +1,9 @@
 use std::collections::HashSet;
 
-use rustyline::error::ReadlineError;
 use rustyline::DefaultEditor;
+use rustyline::error::ReadlineError;
 
-use crate::ad::{run_with_ad_mode_and_inputs, synthesize_symbolic_derivatives, AdMode};
+use crate::ad::{AdMode, run_with_ad_mode_and_inputs, synthesize_symbolic_derivatives};
 use crate::lexer;
 use crate::parser::{self, FuncDefKind, Program};
 use crate::seman;
@@ -256,6 +256,11 @@ mod tests {
         assert!(repl.eval_input("df(f, x)(2.0)").unwrap().is_none());
         assert!(repl.eval_input("f(x, y) = x + y").unwrap().is_none());
         assert!(repl.eval_input("f(3.0, 4.0)").unwrap().is_none());
-        assert!(repl.eval_input(":mode dual").unwrap().unwrap().contains("Dual"));
+        assert!(
+            repl.eval_input(":mode dual")
+                .unwrap()
+                .unwrap()
+                .contains("Dual")
+        );
     }
 }

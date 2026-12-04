@@ -4,7 +4,7 @@ pub mod hir;
 pub mod symbol;
 pub mod types;
 
-pub use analyzer::{analyze, SemanticAnalyzer};
+pub use analyzer::{SemanticAnalyzer, analyze};
 pub use error::{SemanticError, SemanticErrorKind};
 pub use hir::{FuncBodyKind, HirBlock, HirExpr, HirExprKind, HirFuncDef, HirProgram};
 pub use symbol::{

@@ -5,7 +5,9 @@ use std::rc::Rc;
 use crate::ad::ops::{eval_binary_ad, eval_builtin_ad, eval_unary_ad};
 use crate::lexer::Span;
 use crate::parser::BinaryOp;
-use crate::seman::{FuncBodyKind, HirBlock, HirExpr, HirExprKind, HirProgram, SymbolId, SymbolKind};
+use crate::seman::{
+    FuncBodyKind, HirBlock, HirExpr, HirExprKind, HirProgram, SymbolId, SymbolKind,
+};
 
 use super::env::Env;
 use super::error::{RuntimeError, RuntimeErrorKind};
@@ -15,8 +17,13 @@ const MAX_CALL_DEPTH: usize = 2048;
 
 pub type AutoDerivHook =
     fn(&mut Evaluator<'_>, SymbolId, &str, &[Value], Option<Span>) -> Result<Value, RuntimeError>;
-pub type ExprDerivHook =
-    fn(&mut Evaluator<'_>, &Rc<Env>, &HirExpr, SymbolId, Option<Span>) -> Result<Value, RuntimeError>;
+pub type ExprDerivHook = fn(
+    &mut Evaluator<'_>,
+    &Rc<Env>,
+    &HirExpr,
+    SymbolId,
+    Option<Span>,
+) -> Result<Value, RuntimeError>;
 
 pub struct Evaluator<'a> {
     pub program: &'a HirProgram,
