@@ -1,8 +1,10 @@
-use tower_lsp::lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, InlayHintTooltip, Position};
+use tower_lsp::lsp_types::{
+    InlayHint, InlayHintKind, InlayHintLabel, InlayHintTooltip, Position,
+};
 
 use crate::lexer::{Token, TokenKind};
 use crate::parser::{Block, Expr, ExprKind, FuncDef, FuncDefKind, Program};
-use crate::seman::{FuncBodyKind, HirProgram, Type};
+use crate::seman::{FuncBodyKind, HirProgram, SymbolKind, Type};
 
 use super::util::{byte_offset_to_position, pretty_hir_block};
 
@@ -170,6 +172,79 @@ fn collect_let_binding_hints(
     }
 }
 
+fn resolve_callee_param_names(callee: &Expr, arg_count: usize, hir: &HirProgram) -> Option<Vec<String>> {
+    match &callee.kind {
+        ExprKind::Ident(name) => {
+            let sym = hir.symbols.resolve(hir.top_scope, name)?;
+            if let Some(def) = hir.defs.iter().find(|d| d.symbol == sym.id) {
+                if !def.params.is_empty() {
+                    return Some(
+                        def.params
+                            .iter()
+                            .map(|p_id| hir.symbols.get_symbol(*p_id).name.clone())
+                            .collect(),
+                    );
+                }
+            }
+            if sym.kind == SymbolKind::Builtin && arg_count == 1 {
+                return Some(vec!["x".to_string()]);
+            }
+            None
+        }
+        ExprKind::Deriv { expr: inner, .. } => {
+            if let ExprKind::Ident(target_name) = &inner.kind {
+                let target_sym = hir.symbols.resolve(hir.top_scope, target_name)?;
+                if let Some(def) = hir.defs.iter().find(|d| d.symbol == target_sym.id) {
+                    if !def.params.is_empty() {
+                        return Some(
+                            def.params
+                                .iter()
+                                .map(|p_id| hir.symbols.get_symbol(*p_id).name.clone())
+                                .collect(),
+                        );
+                    }
+                }
+                if target_sym.kind == SymbolKind::Builtin && arg_count == 1 {
+                    return Some(vec!["x".to_string()]);
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn collect_param_name_hints(
+    text: &str,
+    callee: &Expr,
+    args: &[Expr],
+    hir: &HirProgram,
+    hints: &mut Vec<InlayHint>,
+) {
+    let Some(param_names) = resolve_callee_param_names(callee, args.len(), hir) else {
+        return;
+    };
+
+    for (arg, param_name) in args.iter().zip(param_names.iter()) {
+        if matches!(&arg.kind, ExprKind::Ident(arg_name) if arg_name == param_name) {
+            continue;
+        }
+        hints.push(InlayHint {
+            position: byte_offset_to_position(text, arg.span.start),
+            label: InlayHintLabel::String(format!("{}:", param_name)),
+            kind: Some(InlayHintKind::PARAMETER),
+            text_edits: None,
+            tooltip: Some(InlayHintTooltip::String(format!(
+                "Parameter '{}'",
+                param_name
+            ))),
+            padding_left: Some(false),
+            padding_right: Some(true),
+            data: None,
+        });
+    }
+}
+
 fn collect_expr_hints(
     text: &str,
     tokens: &[Token],
@@ -213,6 +288,7 @@ fn collect_expr_hints(
             collect_expr_hints(text, tokens, inner, hir, hints);
         }
         ExprKind::Call { callee, args } => {
+            collect_param_name_hints(text, callee, args, hir, hints);
             collect_expr_hints(text, tokens, callee, hir, hints);
             for a in args {
                 collect_expr_hints(text, tokens, a, hir, hints);
