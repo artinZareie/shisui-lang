@@ -309,4 +309,17 @@ output = df(f, x)(2.0) + df(g, x)(2.0)";
         let outs = run_with_ad_mode_and_inputs(&hir, AdMode::Symbolic, []).unwrap();
         assert_eq!(outs, vec![24.0]);
     }
+
+    #[test]
+    fn handles_recursive_function_calling_own_derivative_without_hanging() {
+        let src = "\
+f(x, n) = if n == 1.0
+          then x
+          else x ^ n * df(f, x)(x, n - 1.0)
+
+output = f(2.0, 4.0)";
+        let outs = run_src_both_modes(src, &[]);
+        assert_eq!(outs.len(), 1);
+        assert!((outs[0] - 1024.0).abs() < 1e-9);
+    }
 }

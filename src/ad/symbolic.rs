@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::lexer::Span;
 use crate::parser::{BinaryOp, UnaryOp};
@@ -8,6 +8,8 @@ use crate::seman::{
 };
 
 use super::simplify::{simplify_block, simplify_expr};
+
+const MAX_SYMBOLIC_DERIV_ORDER: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdMode {
@@ -19,6 +21,7 @@ pub struct SymbolicDifferentiator<'a> {
     program: &'a mut HirProgram,
     default_mode: AdMode,
     extra_defs: Vec<HirFuncDef>,
+    active_synthesis: HashSet<(SymbolId, String)>,
     next_local_id: usize,
 }
 
@@ -28,6 +31,7 @@ impl<'a> SymbolicDifferentiator<'a> {
             program,
             default_mode,
             extra_defs: Vec::new(),
+            active_synthesis: HashSet::new(),
             next_local_id: 0,
         }
     }
@@ -95,7 +99,107 @@ impl<'a> SymbolicDifferentiator<'a> {
         }
     }
 
+    fn root_deriv_target(&self, sym: SymbolId) -> SymbolId {
+        let mut current = sym;
+        let mut visited = HashSet::new();
+        while visited.insert(current) {
+            if let Some(entry) = self
+                .program
+                .derivatives
+                .all_entries()
+                .find(|e| e.deriv_symbol == current)
+            {
+                current = entry.target;
+            } else {
+                break;
+            }
+        }
+        current
+    }
+
+    fn deriv_order(&self, sym: SymbolId) -> usize {
+        let mut order = 0;
+        let mut current = sym;
+        let mut visited = HashSet::new();
+        while visited.insert(current) {
+            if let Some(entry) = self
+                .program
+                .derivatives
+                .all_entries()
+                .find(|e| e.deriv_symbol == current)
+            {
+                order += 1;
+                current = entry.target;
+            } else {
+                break;
+            }
+        }
+        order
+    }
+
+    fn has_self_referential_deriv(&self, root_fn: SymbolId) -> bool {
+        let mut stack = vec![root_fn];
+        let mut visited = HashSet::new();
+
+        while let Some(fn_sym) = stack.pop() {
+            if !visited.insert(fn_sym) {
+                continue;
+            }
+            let Some(def) = self.program.defs.iter().find(|d| d.symbol == fn_sym) else {
+                continue;
+            };
+            let FuncBodyKind::Explicit(block) = &def.body else {
+                continue;
+            };
+
+            let mut refs = Vec::new();
+            self.collect_block_refs(block, &mut refs);
+            for ref_sym in refs {
+                let info = self.program.symbols.get_symbol(ref_sym);
+                if info.kind == SymbolKind::SyntheticDeriv {
+                    if self.root_deriv_target(ref_sym) == root_fn {
+                        return true;
+                    }
+                    let base = self.root_deriv_target(ref_sym);
+                    if !visited.contains(&base) {
+                        stack.push(base);
+                    }
+                } else if info.kind == SymbolKind::Function && !visited.contains(&ref_sym) {
+                    stack.push(ref_sym);
+                }
+            }
+        }
+
+        false
+    }
+
     fn synthesize_function_deriv(
+        &mut self,
+        deriv_sym: SymbolId,
+        target: SymbolId,
+        wrt_name: &str,
+        span: Span,
+    ) -> Option<(Vec<SymbolId>, HirBlock)> {
+        if self.deriv_order(target) >= MAX_SYMBOLIC_DERIV_ORDER {
+            return None;
+        }
+
+        let root_fn = self.root_deriv_target(target);
+        if self.has_self_referential_deriv(root_fn) {
+            return None;
+        }
+
+        let synth_key = (target, wrt_name.to_string());
+        if !self.active_synthesis.insert(synth_key.clone()) {
+            return None;
+        }
+
+        let result = self.synthesize_function_deriv_inner(deriv_sym, target, wrt_name, span);
+        self.active_synthesis.remove(&synth_key);
+        result
+    }
+
+    fn synthesize_function_deriv_inner(
         &mut self,
         deriv_sym: SymbolId,
         target: SymbolId,
