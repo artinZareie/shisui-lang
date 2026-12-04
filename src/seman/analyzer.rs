@@ -69,8 +69,7 @@ impl SemanticAnalyzer {
         for (def, slot) in program.defs.iter().zip(top_slots.into_iter()) {
             match &def.kind {
                 FuncDefKind::TrustMeDeriv { target, wrt, body } => {
-                    let hir_def =
-                        self.analyze_trust_me_rule(top_scope, target, wrt, body, def.span)?;
+                    let hir_def = self.analyze_trust_me_rule(top_scope, target, wrt, body, def.span)?;
                     explicit_defs.push(hir_def);
                 }
                 FuncDefKind::Function {
@@ -449,7 +448,7 @@ impl SemanticAnalyzer {
     fn analyze_expr(&mut self, scope: ScopeId, expr: &Expr) -> Result<HirExpr, SemanticError> {
         match &expr.kind {
             ExprKind::IntLit(val) => Ok(HirExpr {
-                kind: HirExprKind::IntLit(*val),
+                kind: HirExprKind::IntLit(val.clone()),
                 ty: Type::Int,
                 span: expr.span,
             }),
@@ -471,7 +470,6 @@ impl SemanticAnalyzer {
                         )
                     })?
                     .clone();
-
                 let instantiated_ty = self.type_env.instantiate(&sym.scheme);
                 Ok(HirExpr {
                     kind: HirExprKind::SymbolRef(sym.id),
@@ -480,10 +478,9 @@ impl SemanticAnalyzer {
                 })
             }
 
-            ExprKind::Deriv {
-                expr: target_expr,
-                wrt,
-            } => self.analyze_deriv_expr(scope, target_expr, wrt, expr.span),
+            ExprKind::Deriv { expr: target_expr, wrt } => {
+                self.analyze_deriv_expr(scope, target_expr, wrt, expr.span)
+            }
 
             ExprKind::Call { callee, args } => {
                 let hir_callee = self.analyze_expr(scope, callee)?;
@@ -563,12 +560,14 @@ impl SemanticAnalyzer {
             ExprKind::Unary { op, operand } => {
                 let hir_operand = self.analyze_expr(scope, operand)?;
                 let res_ty = match op {
-                    UnaryOp::Neg | UnaryOp::Pos => self.type_env.unify(
-                        &Type::Real,
-                        &hir_operand.ty,
-                        "unary arithmetic operand",
-                        operand.span,
-                    )?,
+                    UnaryOp::Neg | UnaryOp::Pos => {
+                        self.type_env.unify(
+                            &Type::Real,
+                            &hir_operand.ty,
+                            "unary arithmetic operand",
+                            operand.span,
+                        )?
+                    }
                     UnaryOp::Not => self.type_env.unify(
                         &Type::Bool,
                         &hir_operand.ty,
@@ -672,8 +671,12 @@ impl SemanticAnalyzer {
                 else_branch,
             } => {
                 let hir_cond = self.analyze_expr(scope, cond)?;
-                self.type_env
-                    .unify(&Type::Bool, &hir_cond.ty, "'if' condition", cond.span)?;
+                self.type_env.unify(
+                    &Type::Bool,
+                    &hir_cond.ty,
+                    "'if' condition",
+                    cond.span,
+                )?;
 
                 let hir_then = self.analyze_block(scope, then_branch)?;
                 let hir_else = self.analyze_block(scope, else_branch)?;
@@ -705,7 +708,9 @@ impl SemanticAnalyzer {
         wrt: &str,
         span: Span,
     ) -> Result<HirExpr, SemanticError> {
-        let deriv_scope = self.symbols.push_scope(Some(scope), format!("df:{}", wrt));
+        let deriv_scope = self
+            .symbols
+            .push_scope(Some(scope), format!("df:{}", wrt));
 
         let wrt_id = if let Some(existing) = self.symbols.resolve(scope, wrt) {
             existing.id
@@ -850,7 +855,10 @@ impl SemanticAnalyzer {
     fn finalize_block(&self, block: &mut HirBlock) {
         match block {
             HirBlock::Let {
-                bindings, body, ty, ..
+                bindings,
+                body,
+                ty,
+                ..
             } => {
                 *ty = self.type_env.finalize(ty);
                 for b in bindings {
@@ -996,14 +1004,8 @@ d(x) = df(sin, x)(x)";
 
         let df_sin_x = hir.derivatives.get(sin_sym.id, "x").unwrap();
         assert_eq!(df_sin_x.origin, DerivOrigin::TrustMe);
-        assert_eq!(
-            hir.symbols.get_symbol(df_sin_x.deriv_symbol).name,
-            "$df$sin$x"
-        );
-        assert_eq!(
-            hir.symbols.get_symbol(df_sin_x.deriv_symbol).scope,
-            sin_sym.scope
-        );
+        assert_eq!(hir.symbols.get_symbol(df_sin_x.deriv_symbol).name, "$df$sin$x");
+        assert_eq!(hir.symbols.get_symbol(df_sin_x.deriv_symbol).scope, sin_sym.scope);
     }
 
     #[test]

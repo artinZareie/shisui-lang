@@ -1,3 +1,5 @@
+use num_bigint::BigInt;
+
 use super::error::{LexError, LexErrorKind};
 use super::token::{Span, Token, TokenKind};
 
@@ -109,75 +111,35 @@ impl<'src> Lexer<'src> {
                     }
                     Some('(') => {
                         self.advance_char();
-                        return Ok(self.make_token(
-                            TokenKind::LParen,
-                            start_byte,
-                            start_line,
-                            start_col,
-                        ));
+                        return Ok(self.make_token(TokenKind::LParen, start_byte, start_line, start_col));
                     }
                     Some(')') => {
                         self.advance_char();
-                        return Ok(self.make_token(
-                            TokenKind::RParen,
-                            start_byte,
-                            start_line,
-                            start_col,
-                        ));
+                        return Ok(self.make_token(TokenKind::RParen, start_byte, start_line, start_col));
                     }
                     Some(',') => {
                         self.advance_char();
-                        return Ok(self.make_token(
-                            TokenKind::Comma,
-                            start_byte,
-                            start_line,
-                            start_col,
-                        ));
+                        return Ok(self.make_token(TokenKind::Comma, start_byte, start_line, start_col));
                     }
                     Some('+') => {
                         self.advance_char();
-                        return Ok(self.make_token(
-                            TokenKind::Plus,
-                            start_byte,
-                            start_line,
-                            start_col,
-                        ));
+                        return Ok(self.make_token(TokenKind::Plus, start_byte, start_line, start_col));
                     }
                     Some('-') => {
                         self.advance_char();
-                        return Ok(self.make_token(
-                            TokenKind::Minus,
-                            start_byte,
-                            start_line,
-                            start_col,
-                        ));
+                        return Ok(self.make_token(TokenKind::Minus, start_byte, start_line, start_col));
                     }
                     Some('*') => {
                         self.advance_char();
-                        return Ok(self.make_token(
-                            TokenKind::Star,
-                            start_byte,
-                            start_line,
-                            start_col,
-                        ));
+                        return Ok(self.make_token(TokenKind::Star, start_byte, start_line, start_col));
                     }
                     Some('/') => {
                         self.advance_char();
-                        return Ok(self.make_token(
-                            TokenKind::Slash,
-                            start_byte,
-                            start_line,
-                            start_col,
-                        ));
+                        return Ok(self.make_token(TokenKind::Slash, start_byte, start_line, start_col));
                     }
                     Some('^') => {
                         self.advance_char();
-                        return Ok(self.make_token(
-                            TokenKind::Caret,
-                            start_byte,
-                            start_line,
-                            start_col,
-                        ));
+                        return Ok(self.make_token(TokenKind::Caret, start_byte, start_line, start_col));
                     }
                     Some('|') => {
                         self.advance_char();
@@ -256,7 +218,7 @@ impl<'src> Lexer<'src> {
                     _ => {
                         let lexeme = &self.source[start_byte..self.cursor];
                         let span = Span::new(start_byte, self.cursor, start_line, start_col);
-                        let value = lexeme.parse::<i64>().map_err(|_| {
+                        let value = lexeme.parse::<BigInt>().map_err(|_| {
                             LexError::new(
                                 LexErrorKind::InvalidNumberLiteral(lexeme.to_string()),
                                 span,
@@ -267,7 +229,6 @@ impl<'src> Lexer<'src> {
                 },
 
                 State::SawDotAfterInt => {
-                    // Guaranteed at least one ASCII digit follows '.'
                     self.advance_char();
                     state = State::InFloat;
                 }
@@ -292,12 +253,7 @@ impl<'src> Lexer<'src> {
                 State::SawPipe => match next {
                     Some('|') => {
                         self.advance_char();
-                        return Ok(self.make_token(
-                            TokenKind::OrOr,
-                            start_byte,
-                            start_line,
-                            start_col,
-                        ));
+                        return Ok(self.make_token(TokenKind::OrOr, start_byte, start_line, start_col));
                     }
                     _ => {
                         let span = Span::new(start_byte, self.cursor, start_line, start_col);
@@ -308,12 +264,7 @@ impl<'src> Lexer<'src> {
                 State::SawAmp => match next {
                     Some('&') => {
                         self.advance_char();
-                        return Ok(self.make_token(
-                            TokenKind::AndAnd,
-                            start_byte,
-                            start_line,
-                            start_col,
-                        ));
+                        return Ok(self.make_token(TokenKind::AndAnd, start_byte, start_line, start_col));
                     }
                     _ => {
                         let span = Span::new(start_byte, self.cursor, start_line, start_col);
@@ -324,80 +275,40 @@ impl<'src> Lexer<'src> {
                 State::SawEq => match next {
                     Some('=') => {
                         self.advance_char();
-                        return Ok(self.make_token(
-                            TokenKind::EqEq,
-                            start_byte,
-                            start_line,
-                            start_col,
-                        ));
+                        return Ok(self.make_token(TokenKind::EqEq, start_byte, start_line, start_col));
                     }
                     _ => {
-                        return Ok(self.make_token(
-                            TokenKind::Assign,
-                            start_byte,
-                            start_line,
-                            start_col,
-                        ));
+                        return Ok(self.make_token(TokenKind::Assign, start_byte, start_line, start_col));
                     }
                 },
 
                 State::SawBang => match next {
                     Some('=') => {
                         self.advance_char();
-                        return Ok(self.make_token(
-                            TokenKind::NotEq,
-                            start_byte,
-                            start_line,
-                            start_col,
-                        ));
+                        return Ok(self.make_token(TokenKind::NotEq, start_byte, start_line, start_col));
                     }
                     _ => {
-                        return Ok(self.make_token(
-                            TokenKind::Bang,
-                            start_byte,
-                            start_line,
-                            start_col,
-                        ));
+                        return Ok(self.make_token(TokenKind::Bang, start_byte, start_line, start_col));
                     }
                 },
 
                 State::SawLt => match next {
                     Some('=') => {
                         self.advance_char();
-                        return Ok(self.make_token(
-                            TokenKind::LtEq,
-                            start_byte,
-                            start_line,
-                            start_col,
-                        ));
+                        return Ok(self.make_token(TokenKind::LtEq, start_byte, start_line, start_col));
                     }
                     _ => {
-                        return Ok(self.make_token(
-                            TokenKind::Lt,
-                            start_byte,
-                            start_line,
-                            start_col,
-                        ));
+                        return Ok(self.make_token(TokenKind::Lt, start_byte, start_line, start_col));
                     }
                 },
 
                 State::SawGt => match next {
                     Some('=') => {
                         self.advance_char();
-                        return Ok(self.make_token(
-                            TokenKind::GtEq,
-                            start_byte,
-                            start_line,
-                            start_col,
-                        ));
+                        return Ok(self.make_token(TokenKind::GtEq, start_byte, start_line, start_col));
                     }
                     _ => {
-                        return Ok(self.make_token(
-                            TokenKind::Gt,
-                            start_byte,
-                            start_line,
-                            start_col,
-                        ));
+                        return Ok(self.make_token(TokenKind::Gt, start_byte, start_line, start_col));
                     }
                 },
 

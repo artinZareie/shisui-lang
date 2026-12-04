@@ -1,3 +1,5 @@
+use num_bigint::BigInt;
+
 use crate::lexer::Span;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -66,7 +68,7 @@ impl Expr {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExprKind {
-    IntLit(i64),
+    IntLit(BigInt),
     FloatLit(f64),
     Ident(String),
 
@@ -101,24 +103,24 @@ pub enum ExprKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnaryOp {
-    Neg, // -
-    Pos, // +
-    Not, // !
+    Neg,
+    Pos,
+    Not,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinaryOp {
-    Or,   // ||
-    And,  // &&
-    Eq,   // ==
-    Neq,  // !=
-    Lt,   // <
-    LtEq, // <=
-    Gt,   // >
-    GtEq, // >=
-    Add,  // +
-    Sub,  // -
-    Mul,  // *
-    Div,  // /
-    Pow,  // ^
+    Or,
+    And,
+    Eq,
+    Neq,
+    Lt,
+    LtEq,
+    Gt,
+    GtEq,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Pow,
 }

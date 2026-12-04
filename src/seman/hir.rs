@@ -1,3 +1,5 @@
+use num_bigint::BigInt;
+
 use crate::lexer::Span;
 use crate::parser::{BinaryOp, UnaryOp};
 
@@ -7,8 +9,10 @@ use super::types::Type;
 #[derive(Debug, Clone)]
 pub enum FuncBodyKind {
     Explicit(HirBlock),
-
-    AutoDeriv { target: SymbolId, wrt: String },
+    AutoDeriv {
+        target: SymbolId,
+        wrt: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -68,7 +72,7 @@ pub struct HirExpr {
 
 #[derive(Debug, Clone)]
 pub enum HirExprKind {
-    IntLit(i64),
+    IntLit(BigInt),
     FloatLit(f64),
     SymbolRef(SymbolId),
 

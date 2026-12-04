@@ -1,6 +1,9 @@
 use std::fmt;
 use std::rc::Rc;
 
+use num_bigint::BigInt;
+use num_traits::ToPrimitive;
+
 use crate::ad::Dual;
 use crate::seman::{HirBlock, SymbolId};
 
@@ -25,6 +28,7 @@ pub struct Thunk {
 
 #[derive(Debug, Clone)]
 pub enum Value {
+    Int(BigInt),
     Real(f64),
     Bool(bool),
     Dual(Rc<Dual>),
@@ -44,6 +48,7 @@ pub enum Value {
 impl Value {
     pub fn type_name(&self) -> &'static str {
         match self {
+            Value::Int(_) => "Int",
             Value::Real(_) | Value::Dual(_) => "Real",
             Value::Bool(_) => "Bool",
             Value::BuiltinFn { .. } | Value::Closure(_) | Value::AutoDerivFn { .. } => "Func",
@@ -54,6 +59,7 @@ impl Value {
     pub fn as_real(&self) -> Option<f64> {
         match self {
             Value::Real(v) => Some(*v),
+            Value::Int(i) => i.to_f64(),
             Value::Dual(d) => d.primal.as_real(),
             _ => None,
         }
@@ -70,6 +76,7 @@ impl Value {
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Value::Int(i) => write!(f, "{}", i),
             Value::Real(v) => write!(f, "{}", v),
             Value::Bool(b) => write!(f, "{}", b),
             Value::Dual(d) => write!(f, "({} + {}ε{})", d.primal, d.tangent, d.tag),

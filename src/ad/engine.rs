@@ -22,8 +22,11 @@ impl AdEngine {
         })?;
 
         let param_idx = Self::resolve_param_index(eval, target, wrt, args.len(), span)?;
-        let tag = next_tag();
+        if param_idx == usize::MAX {
+            return Ok(Value::Real(0.0));
+        }
 
+        let tag = next_tag();
         let mut dual_args = args.to_vec();
         dual_args[param_idx] = Dual::seed(dual_args[param_idx].clone(), tag);
 
@@ -36,7 +39,7 @@ impl AdEngine {
         env: &Rc<Env>,
         expr: &HirExpr,
         wrt: SymbolId,
-        span: Option<Span>,
+        _span: Option<Span>,
     ) -> Result<Value, RuntimeError> {
         let base_val = match env.get(wrt) {
             Some(existing) => eval.force_value(existing)?,
@@ -46,12 +49,11 @@ impl AdEngine {
         let tag = next_tag();
         let seeded = Dual::seed(base_val, tag);
 
-        let deriv_env = Env::extend(env);
-        deriv_env.define(wrt, seeded);
+        eval.push_deriv_override(wrt, seeded);
+        let result = eval.eval_expr(env, expr);
+        eval.pop_deriv_override();
 
-        let result = eval.eval_expr(&deriv_env, expr)?;
-        let _ = span;
-        Ok(extract_tangent(&result, tag))
+        Ok(extract_tangent(&result?, tag))
     }
 
     fn resolve_param_index(
@@ -105,18 +107,8 @@ impl AdEngine {
 }
 
 pub fn attach_ad(eval: &mut Evaluator<'_>) {
-    eval.set_auto_deriv_hook(|ev, target, wrt, args, span| {
-        if let Ok(idx) = AdEngine::resolve_param_index(ev, target, wrt, args.len(), span) {
-            if idx == usize::MAX {
-                return Ok(Value::Real(0.0));
-            }
-        }
-        AdEngine::differentiate_function(ev, target, wrt, args, span)
-    });
-
-    eval.set_expr_deriv_hook(|ev, env, expr, wrt, span| {
-        AdEngine::differentiate_expr(ev, env, expr, wrt, span)
-    });
+    eval.set_auto_deriv_hook(AdEngine::differentiate_function);
+    eval.set_expr_deriv_hook(AdEngine::differentiate_expr);
 }
 
 pub fn run_with_ad(program: &HirProgram) -> Result<Option<f64>, RuntimeError> {
@@ -220,5 +212,14 @@ output = twice(df(smooth, x), 1.0)";
         let d1 = 1.0_f64.cos() + 1.0_f64.sin() + 2.0;
         let d2 = d1.cos() * d1 + d1.sin() + 2.0 * d1;
         assert!((outs[2] - d2).abs() < 1e-10);
+    }
+
+    #[test]
+    fn evaluates_arbitrary_precision_bigint_arithmetic() {
+        let src = "\
+big = 10000000000000000000000000000000000000000
+output = (big + 5) - big";
+        let outs = run_src(src, &[]).unwrap();
+        assert_eq!(outs, vec![5.0]);
     }
 }

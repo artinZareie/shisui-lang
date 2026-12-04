@@ -1,4 +1,3 @@
-use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufRead, Write};
 use std::rc::Rc;
@@ -15,9 +14,9 @@ use super::value::{Closure, Thunk, Value};
 const MAX_CALL_DEPTH: usize = 2048;
 
 pub type AutoDerivHook =
-    dyn FnMut(&mut Evaluator<'_>, SymbolId, &str, &[Value], Option<Span>) -> Result<Value, RuntimeError>;
+    fn(&mut Evaluator<'_>, SymbolId, &str, &[Value], Option<Span>) -> Result<Value, RuntimeError>;
 pub type ExprDerivHook =
-    dyn FnMut(&mut Evaluator<'_>, &Rc<Env>, &HirExpr, SymbolId, Option<Span>) -> Result<Value, RuntimeError>;
+    fn(&mut Evaluator<'_>, &Rc<Env>, &HirExpr, SymbolId, Option<Span>) -> Result<Value, RuntimeError>;
 
 pub struct Evaluator<'a> {
     pub program: &'a HirProgram,
@@ -26,9 +25,10 @@ pub struct Evaluator<'a> {
     use_stdin: bool,
     outputs: Vec<f64>,
     thunk_cache: HashMap<(usize, SymbolId), Value>,
+    deriv_overrides: Vec<(SymbolId, Value)>,
     call_depth: usize,
-    auto_deriv_hook: Option<Rc<RefCell<Box<AutoDerivHook>>>>,
-    expr_deriv_hook: Option<Rc<RefCell<Box<ExprDerivHook>>>>,
+    auto_deriv_hook: Option<AutoDerivHook>,
+    expr_deriv_hook: Option<ExprDerivHook>,
 }
 
 impl<'a> Evaluator<'a> {
@@ -40,6 +40,7 @@ impl<'a> Evaluator<'a> {
             use_stdin: true,
             outputs: Vec::new(),
             thunk_cache: HashMap::new(),
+            deriv_overrides: Vec::new(),
             call_depth: 0,
             auto_deriv_hook: None,
             expr_deriv_hook: None,
@@ -55,20 +56,20 @@ impl<'a> Evaluator<'a> {
         eval
     }
 
-    pub fn set_auto_deriv_hook<F>(&mut self, hook: F)
-    where
-        F: FnMut(&mut Evaluator<'_>, SymbolId, &str, &[Value], Option<Span>) -> Result<Value, RuntimeError>
-            + 'static,
-    {
-        self.auto_deriv_hook = Some(Rc::new(RefCell::new(Box::new(hook))));
+    pub fn set_auto_deriv_hook(&mut self, hook: AutoDerivHook) {
+        self.auto_deriv_hook = Some(hook);
     }
 
-    pub fn set_expr_deriv_hook<F>(&mut self, hook: F)
-    where
-        F: FnMut(&mut Evaluator<'_>, &Rc<Env>, &HirExpr, SymbolId, Option<Span>) -> Result<Value, RuntimeError>
-            + 'static,
-    {
-        self.expr_deriv_hook = Some(Rc::new(RefCell::new(Box::new(hook))));
+    pub fn set_expr_deriv_hook(&mut self, hook: ExprDerivHook) {
+        self.expr_deriv_hook = Some(hook);
+    }
+
+    pub fn push_deriv_override(&mut self, sym: SymbolId, val: Value) {
+        self.deriv_overrides.push((sym, val));
+    }
+
+    pub fn pop_deriv_override(&mut self) {
+        self.deriv_overrides.pop();
     }
 
     pub fn outputs(&self) -> &[f64] {
@@ -156,27 +157,6 @@ impl<'a> Evaluator<'a> {
                         println!("{}", scalar);
                         self.outputs.push(scalar);
                         self.global_env.define(def.symbol, Value::Real(scalar));
-                    } else if sym_info.kind == SymbolKind::SyntheticDeriv {
-                        if let HirBlock::Expr(inner_expr) = block {
-                            if let HirExprKind::DerivExpr { expr, wrt } = &inner_expr.kind {
-                                self.global_env.define(
-                                    def.symbol,
-                                    Value::AutoDerivFn {
-                                        deriv_symbol: def.symbol,
-                                        target: *wrt,
-                                        wrt: format!("$expr:{}", expr.span.start),
-                                    },
-                                );
-                                continue;
-                            }
-                        }
-                        let thunk = Rc::new(Thunk {
-                            symbol: def.symbol,
-                            name: sym_info.name.clone(),
-                            body: block.clone(),
-                            env: Rc::clone(&root_env),
-                        });
-                        self.global_env.define(def.symbol, Value::Thunk(thunk));
                     } else {
                         let thunk = Rc::new(Thunk {
                             symbol: def.symbol,
@@ -228,10 +208,16 @@ impl<'a> Evaluator<'a> {
 
     pub fn eval_expr(&mut self, env: &Rc<Env>, expr: &HirExpr) -> Result<Value, RuntimeError> {
         match &expr.kind {
-            HirExprKind::IntLit(v) => Ok(Value::Real(*v as f64)),
+            HirExprKind::IntLit(v) => Ok(Value::Int(v.clone())),
             HirExprKind::FloatLit(v) => Ok(Value::Real(*v)),
 
             HirExprKind::SymbolRef(sym_id) => {
+                for (override_sym, override_val) in self.deriv_overrides.iter().rev() {
+                    if override_sym == sym_id {
+                        return Ok(override_val.clone());
+                    }
+                }
+
                 let sym_info = self.program.symbols.get_symbol(*sym_id);
                 if sym_info.kind == SymbolKind::Builtin
                     && sym_info.arity == 0
@@ -249,9 +235,8 @@ impl<'a> Evaluator<'a> {
                                 wrt,
                             } = &inner.kind
                             {
-                                if let Some(hook) = self.expr_deriv_hook.clone() {
-                                    let mut hook_ref = hook.borrow_mut();
-                                    return (hook_ref)(self, env, target_expr, *wrt, Some(expr.span));
+                                if let Some(hook) = self.expr_deriv_hook {
+                                    return hook(self, env, target_expr, *wrt, Some(expr.span));
                                 }
                             }
                         }
@@ -269,9 +254,8 @@ impl<'a> Evaluator<'a> {
             }
 
             HirExprKind::DerivExpr { expr: inner, wrt } => {
-                if let Some(hook) = self.expr_deriv_hook.clone() {
-                    let mut hook_ref = hook.borrow_mut();
-                    (hook_ref)(self, env, inner, *wrt, Some(expr.span))
+                if let Some(hook) = self.expr_deriv_hook {
+                    hook(self, env, inner, *wrt, Some(expr.span))
                 } else {
                     let wrt_name = self.program.symbols.get_symbol(*wrt).name.clone();
                     Err(RuntimeError::new(
@@ -346,13 +330,17 @@ impl<'a> Evaluator<'a> {
     pub fn force_value(&mut self, val: Value) -> Result<Value, RuntimeError> {
         match val {
             Value::Thunk(thunk) => {
-                let key = (Rc::as_ptr(&thunk.env) as usize, thunk.symbol);
-                if let Some(cached) = self.thunk_cache.get(&key) {
-                    return Ok(cached.clone());
+                if self.deriv_overrides.is_empty() {
+                    let key = (Rc::as_ptr(&thunk.env) as usize, thunk.symbol);
+                    if let Some(cached) = self.thunk_cache.get(&key) {
+                        return Ok(cached.clone());
+                    }
+                    let evaluated = self.eval_block(&thunk.env, &thunk.body)?;
+                    self.thunk_cache.insert(key, evaluated.clone());
+                    Ok(evaluated)
+                } else {
+                    self.eval_block(&thunk.env, &thunk.body)
                 }
-                let evaluated = self.eval_block(&thunk.env, &thunk.body)?;
-                self.thunk_cache.insert(key, evaluated.clone());
-                Ok(evaluated)
             }
             other => Ok(other),
         }
@@ -401,9 +389,8 @@ impl<'a> Evaluator<'a> {
             }
 
             Value::AutoDerivFn { target, wrt, .. } => {
-                if let Some(hook) = self.auto_deriv_hook.clone() {
-                    let mut hook_ref = hook.borrow_mut();
-                    (hook_ref)(self, target, &wrt, args, span)
+                if let Some(hook) = self.auto_deriv_hook {
+                    hook(self, target, &wrt, args, span)
                 } else {
                     let target_name = self.program.symbols.get_symbol(target).name.clone();
                     Err(RuntimeError::new(

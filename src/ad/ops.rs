@@ -1,3 +1,6 @@
+use num_bigint::BigInt;
+use num_traits::{Signed, ToPrimitive, Zero};
+
 use crate::lexer::Span;
 use crate::parser::{BinaryOp, UnaryOp};
 use crate::runtime::{RuntimeError, RuntimeErrorKind, Value};
@@ -11,7 +14,7 @@ pub fn eval_unary_ad(
 ) -> Result<Value, RuntimeError> {
     match op {
         UnaryOp::Pos => match val {
-            Value::Real(_) | Value::Dual(_) => Ok(val.clone()),
+            Value::Int(_) | Value::Real(_) | Value::Dual(_) => Ok(val.clone()),
             other => Err(RuntimeError::new(
                 RuntimeErrorKind::TypeMismatch {
                     expected: "Real",
@@ -48,26 +51,40 @@ pub fn eval_binary_ad(
         BinaryOp::Mul => mul_val(lv, rv, span),
         BinaryOp::Div => div_val(lv, rv, span),
         BinaryOp::Pow => pow_val(lv, rv, span),
-        BinaryOp::Lt => Ok(Value::Bool(
-            expect_scalar(lv, span)? < expect_scalar(rv, span)?,
-        )),
-        BinaryOp::LtEq => Ok(Value::Bool(
-            expect_scalar(lv, span)? <= expect_scalar(rv, span)?,
-        )),
-        BinaryOp::Gt => Ok(Value::Bool(
-            expect_scalar(lv, span)? > expect_scalar(rv, span)?,
-        )),
-        BinaryOp::GtEq => Ok(Value::Bool(
-            expect_scalar(lv, span)? >= expect_scalar(rv, span)?,
-        )),
+        BinaryOp::Lt => match (lv, rv) {
+            (Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a < b)),
+            _ => Ok(Value::Bool(
+                expect_scalar(lv, span)? < expect_scalar(rv, span)?,
+            )),
+        },
+        BinaryOp::LtEq => match (lv, rv) {
+            (Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a <= b)),
+            _ => Ok(Value::Bool(
+                expect_scalar(lv, span)? <= expect_scalar(rv, span)?,
+            )),
+        },
+        BinaryOp::Gt => match (lv, rv) {
+            (Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a > b)),
+            _ => Ok(Value::Bool(
+                expect_scalar(lv, span)? > expect_scalar(rv, span)?,
+            )),
+        },
+        BinaryOp::GtEq => match (lv, rv) {
+            (Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a >= b)),
+            _ => Ok(Value::Bool(
+                expect_scalar(lv, span)? >= expect_scalar(rv, span)?,
+            )),
+        },
         BinaryOp::Eq => match (lv, rv) {
             (Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(a == b)),
+            (Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a == b)),
             _ => Ok(Value::Bool(
                 expect_scalar(lv, span)? == expect_scalar(rv, span)?,
             )),
         },
         BinaryOp::Neq => match (lv, rv) {
             (Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(a != b)),
+            (Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a != b)),
             _ => Ok(Value::Bool(
                 expect_scalar(lv, span)? != expect_scalar(rv, span)?,
             )),
@@ -100,6 +117,10 @@ fn apply_unary_builtin(
     span: Option<Span>,
 ) -> Result<Value, RuntimeError> {
     match arg {
+        Value::Int(i) => {
+            let x = i.to_f64().unwrap_or(f64::INFINITY);
+            apply_unary_builtin(name, &Value::Real(x), span)
+        }
         Value::Real(x) => {
             let y = match name {
                 "sin" => x.sin(),
@@ -183,6 +204,7 @@ fn apply_unary_builtin(
 
 fn neg_val(v: &Value, span: Option<Span>) -> Result<Value, RuntimeError> {
     match v {
+        Value::Int(i) => Ok(Value::Int(-i)),
         Value::Real(x) => Ok(Value::Real(-x)),
         Value::Dual(d) => Ok(Dual::new(
             neg_val(&d.primal, span)?,
@@ -201,6 +223,13 @@ fn neg_val(v: &Value, span: Option<Span>) -> Result<Value, RuntimeError> {
 
 pub fn add_val(a: &Value, b: &Value, span: Option<Span>) -> Result<Value, RuntimeError> {
     match (a, b) {
+        (Value::Int(x), Value::Int(y)) => Ok(Value::Int(x + y)),
+        (Value::Int(x), Value::Real(y)) => {
+            Ok(Value::Real(x.to_f64().unwrap_or(f64::INFINITY) + y))
+        }
+        (Value::Real(x), Value::Int(y)) => {
+            Ok(Value::Real(x + y.to_f64().unwrap_or(f64::INFINITY)))
+        }
         (Value::Real(x), Value::Real(y)) => Ok(Value::Real(x + y)),
         (Value::Dual(da), Value::Dual(db)) if da.tag == db.tag => Ok(Dual::new(
             add_val(&da.primal, &db.primal, span)?,
@@ -228,6 +257,13 @@ pub fn add_val(a: &Value, b: &Value, span: Option<Span>) -> Result<Value, Runtim
 
 pub fn sub_val(a: &Value, b: &Value, span: Option<Span>) -> Result<Value, RuntimeError> {
     match (a, b) {
+        (Value::Int(x), Value::Int(y)) => Ok(Value::Int(x - y)),
+        (Value::Int(x), Value::Real(y)) => {
+            Ok(Value::Real(x.to_f64().unwrap_or(f64::INFINITY) - y))
+        }
+        (Value::Real(x), Value::Int(y)) => {
+            Ok(Value::Real(x - y.to_f64().unwrap_or(f64::INFINITY)))
+        }
         (Value::Real(x), Value::Real(y)) => Ok(Value::Real(x - y)),
         (Value::Dual(da), Value::Dual(db)) if da.tag == db.tag => Ok(Dual::new(
             sub_val(&da.primal, &db.primal, span)?,
@@ -255,6 +291,13 @@ pub fn sub_val(a: &Value, b: &Value, span: Option<Span>) -> Result<Value, Runtim
 
 pub fn mul_val(a: &Value, b: &Value, span: Option<Span>) -> Result<Value, RuntimeError> {
     match (a, b) {
+        (Value::Int(x), Value::Int(y)) => Ok(Value::Int(x * y)),
+        (Value::Int(x), Value::Real(y)) => {
+            Ok(Value::Real(x.to_f64().unwrap_or(f64::INFINITY) * y))
+        }
+        (Value::Real(x), Value::Int(y)) => {
+            Ok(Value::Real(x * y.to_f64().unwrap_or(f64::INFINITY)))
+        }
         (Value::Real(x), Value::Real(y)) => Ok(Value::Real(x * y)),
         (Value::Dual(da), Value::Dual(db)) if da.tag == db.tag => {
             let p = mul_val(&da.primal, &db.primal, span)?;
@@ -284,6 +327,26 @@ pub fn mul_val(a: &Value, b: &Value, span: Option<Span>) -> Result<Value, Runtim
 
 pub fn div_val(a: &Value, b: &Value, span: Option<Span>) -> Result<Value, RuntimeError> {
     match (a, b) {
+        (Value::Int(x), Value::Int(y)) => {
+            if y.is_zero() {
+                return Err(RuntimeError::new(RuntimeErrorKind::DivisionByZero, span));
+            }
+            Ok(Value::Real(
+                x.to_f64().unwrap_or(f64::INFINITY) / y.to_f64().unwrap_or(f64::INFINITY),
+            ))
+        }
+        (Value::Int(x), Value::Real(y)) => {
+            if *y == 0.0 {
+                return Err(RuntimeError::new(RuntimeErrorKind::DivisionByZero, span));
+            }
+            Ok(Value::Real(x.to_f64().unwrap_or(f64::INFINITY) / y))
+        }
+        (Value::Real(x), Value::Int(y)) => {
+            if y.is_zero() {
+                return Err(RuntimeError::new(RuntimeErrorKind::DivisionByZero, span));
+            }
+            Ok(Value::Real(x / y.to_f64().unwrap_or(f64::INFINITY)))
+        }
         (Value::Real(x), Value::Real(y)) => {
             if *y == 0.0 {
                 return Err(RuntimeError::new(RuntimeErrorKind::DivisionByZero, span));
@@ -322,6 +385,22 @@ pub fn div_val(a: &Value, b: &Value, span: Option<Span>) -> Result<Value, Runtim
 
 pub fn pow_val(a: &Value, b: &Value, span: Option<Span>) -> Result<Value, RuntimeError> {
     match (a, b) {
+        (Value::Int(x), Value::Int(y)) => {
+            if !y.is_negative() {
+                if let Some(exp) = y.to_u32() {
+                    return Ok(Value::Int(x.pow(exp)));
+                }
+            }
+            let xf = x.to_f64().unwrap_or(f64::INFINITY);
+            let yf = y.to_f64().unwrap_or(f64::INFINITY);
+            Ok(Value::Real(xf.powf(yf)))
+        }
+        (Value::Int(x), Value::Real(y)) => {
+            Ok(Value::Real(x.to_f64().unwrap_or(f64::INFINITY).powf(*y)))
+        }
+        (Value::Real(x), Value::Int(y)) => {
+            Ok(Value::Real(x.powf(y.to_f64().unwrap_or(f64::INFINITY))))
+        }
         (Value::Real(x), Value::Real(y)) => Ok(Value::Real(x.powf(*y))),
         (Value::Dual(da), Value::Dual(db)) if da.tag == db.tag => {
             let p = pow_val(&da.primal, &db.primal, span)?;
@@ -355,6 +434,10 @@ pub fn pow_val(a: &Value, b: &Value, span: Option<Span>) -> Result<Value, Runtim
         }
         _ => Err(type_err(a, b, span)),
     }
+}
+
+pub fn bigint_zero() -> BigInt {
+    BigInt::zero()
 }
 
 fn expect_scalar(val: &Value, span: Option<Span>) -> Result<f64, RuntimeError> {

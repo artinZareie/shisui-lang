@@ -1,6 +1,7 @@
 use std::fmt;
 
-/// Byte offsets and 1-based line/column coordinates in the source file.
+use num_bigint::BigInt;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Span {
     pub start: usize,
@@ -20,10 +21,8 @@ impl Span {
     }
 }
 
-/// All terminal tokens defined by Shisui's LR(1) grammar.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TokenKind {
-    // Keywords
     TrustMe,
     Df,
     Let,
@@ -32,40 +31,34 @@ pub enum TokenKind {
     Then,
     Else,
 
-    // Identifiers & Literals
     Ident(String),
-    IntLit(i64),
+    IntLit(BigInt),
     FloatLit(f64),
 
-    // Specifier Delimiters
-    LBracketBracket, // [[
-    RBracketBracket, // ]]
+    LBracketBracket,
+    RBracketBracket,
 
-    // Punctuation
-    LParen, // (
-    RParen, // )
-    Comma,  // ,
-    Assign, // =
+    LParen,
+    RParen,
+    Comma,
+    Assign,
 
-    // Logical & Comparison Operators
-    OrOr,   // ||
-    AndAnd, // &&
-    EqEq,   // ==
-    NotEq,  // !=
-    Lt,     // <
-    LtEq,   // <=
-    Gt,     // >
-    GtEq,   // >=
-    Bang,   // !
+    OrOr,
+    AndAnd,
+    EqEq,
+    NotEq,
+    Lt,
+    LtEq,
+    Gt,
+    GtEq,
+    Bang,
 
-    // Arithmetic Operators
-    Plus,  // +
-    Minus, // -
-    Star,  // *
-    Slash, // /
-    Caret, // ^
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Caret,
 
-    // End of File
     Eof,
 }
 
