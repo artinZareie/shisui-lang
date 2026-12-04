@@ -1,0 +1,89 @@
+<program>                  ::= <func_list> EOF
+
+<func_list>                ::= <func_def> <func_list_rest>
+<func_list_rest>           ::= <func_def> <func_list_rest>
+                             | <epsilon>
+
+<func_def>                 ::= <opt_specifiers> <func_header> "=" <block>
+                             | "trust_me" "df" "(" <ident> "," <ident> ")" "=" <block>
+
+<opt_specifiers>           ::= "[[" <specifier_list> "]]"
+                             | <epsilon>
+
+<specifier_list>           ::= <specifier> <specifier_list_rest>
+<specifier_list_rest>      ::= "," <specifier> <specifier_list_rest>
+                             | <epsilon>
+
+<specifier>                ::= <ident>
+
+<func_header>              ::= <ident> <opt_param_list>
+
+<opt_param_list>           ::= "(" <param_list> ")"
+                             | <epsilon>
+
+<param_list>               ::= <ident> <param_list_rest>
+<param_list_rest>          ::= "," <ident> <param_list_rest>
+                             | <epsilon>
+
+<block>                    ::= "let" <func_list> "in" <block>
+                             | <expr>
+
+<expr>                     ::= "if" <opt_specifiers> <expr> "then" <block> "else" <block>
+                             | <logical_or_expr>
+
+<logical_or_expr>          ::= <logical_and_expr> <logical_or_rest>
+<logical_or_rest>          ::= "||" <logical_and_expr> <logical_or_rest>
+                             | <epsilon>
+
+<logical_and_expr>         ::= <equality_expr> <logical_and_rest>
+<logical_and_rest>         ::= "&&" <equality_expr> <logical_and_rest>
+                             | <epsilon>
+
+<equality_expr>            ::= <relational_expr> <equality_rest>
+<equality_rest>            ::= <equality_op> <relational_expr> <equality_rest>
+                             | <epsilon>
+
+<equality_op>              ::= "==" | "!="
+
+<relational_expr>          ::= <additive_expr> <relational_rest>
+<relational_rest>          ::= <relational_op> <additive_expr> <relational_rest>
+                             | <epsilon>
+
+<relational_op>            ::= "<" | "<=" | ">" | ">="
+
+<additive_expr>            ::= <multiplicative_expr> <additive_rest>
+<additive_rest>            ::= <additive_op> <multiplicative_expr> <additive_rest>
+                             | <epsilon>
+
+<additive_op>              ::= "+" | "-"
+
+<multiplicative_expr>      ::= <unary_expr> <multiplicative_rest>
+<multiplicative_rest>      ::= <multiplicative_op> <unary_expr> <multiplicative_rest>
+                             | <epsilon>
+
+<multiplicative_op>        ::= "*" | "/"
+
+<unary_expr>               ::= "-" <unary_expr>
+                             | "+" <unary_expr>
+                             | "!" <unary_expr>
+                             | <power_expr>
+
+<power_expr>               ::= <postfix_expr> <power_rest>
+<power_rest>               ::= "^" <unary_expr>
+                             | <epsilon>
+
+<postfix_expr>             ::= <primary_expr> <postfix_rest>
+<postfix_rest>             ::= "(" <arg_list> ")" <postfix_rest>
+                             | <epsilon>
+
+<arg_list>                 ::= <expr> <arg_list_rest>
+<arg_list_rest>            ::= "," <expr> <arg_list_rest>
+                             | <epsilon>
+
+<primary_expr>             ::= <df_expr>
+                             | "(" <expr> ")"
+                             | <float_lit>
+                             | <int_lit>
+                             | <ident>
+
+<df_expr>                  ::= "df" "(" <expr> "," <ident> ")"

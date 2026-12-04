@@ -1,0 +1,77 @@
+<program>             ::= <func_list> EOF
+
+<func_list>           ::= <func_list> <func_def>
+                        | <func_def>
+
+<func_def>            ::= <opt_specifiers> <func_header> "=" <block>
+                        | "trust_me" "df" "(" <ident> "," <ident> ")" "=" <block>
+
+<opt_specifiers>      ::= "[[" <specifier_list> "]]"
+                        | <epsilon>
+
+<specifier_list>      ::= <specifier_list> "," <specifier>
+                        | <specifier>
+
+<specifier>           ::= <ident>
+
+<func_header>         ::= <ident> <opt_param_list>
+
+<opt_param_list>      ::= "(" <param_list> ")"
+                        | <epsilon>
+
+<param_list>          ::= <param_list> "," <ident>
+                        | <ident>
+
+<block>               ::= "let" <func_list> "in" <block>
+                        | <expr>
+
+<expr>                ::= "if" <opt_specifiers> <expr> "then" <block> "else" <block>
+                        | <logical_or_expr>
+
+<logical_or_expr>     ::= <logical_or_expr> "||" <logical_and_expr>
+                        | <logical_and_expr>
+
+<logical_and_expr>    ::= <logical_and_expr> "&&" <equality_expr>
+                        | <equality_expr>
+
+<equality_expr>       ::= <equality_expr> <equality_op> <relational_expr>
+                        | <relational_expr>
+
+<equality_op>         ::= "==" | "!="
+
+<relational_expr>     ::= <relational_expr> <relational_op> <additive_expr>
+                        | <additive_expr>
+
+<relational_op>       ::= "<" | "<=" | ">" | ">="
+
+<additive_expr>       ::= <additive_expr> <additive_op> <multiplicative_expr>
+                        | <multiplicative_expr>
+
+<additive_op>         ::= "+" | "-"
+
+<multiplicative_expr> ::= <multiplicative_expr> <multiplicative_op> <unary_expr>
+                        | <unary_expr>
+
+<multiplicative_op>   ::= "*" | "/"
+
+<unary_expr>          ::= "-" <unary_expr>
+                        | "+" <unary_expr>
+                        | "!" <unary_expr>
+                        | <power_expr>
+
+<power_expr>          ::= <postfix_expr> "^" <unary_expr>
+                        | <postfix_expr>
+
+<postfix_expr>        ::= <postfix_expr> "(" <arg_list> ")"
+                        | <primary_expr>
+
+<arg_list>            ::= <arg_list> "," <expr>
+                        | <expr>
+
+<primary_expr>        ::= <df_expr>
+                        | "(" <expr> ")"
+                        | <float_lit>
+                        | <int_lit>
+                        | <ident>
+
+<df_expr>             ::= "df" "(" <expr> "," <ident> ")"
