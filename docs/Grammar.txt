@@ -1,0 +1,28 @@
+Program ::= Funcs 
+
+Funcs ::= FuncDef RestFuncs
+
+FuncDef ::= FundId '=' Env
+          | FuncId ';'
+          | "trust_me d" FuncId '=' Env
+
+RestFuncs ::= FuncDef RestFuncs
+            | ϵ
+ 
+ FuncId ::= FuncName ParamList
+
+ ParamList ::= '(' VarsList ')'
+             | ϵ
+
+VarsList ::= VarName ',' VarsList | VarName
+
+Env ::= Expr
+      | "let" VarDefs
+        "in" Expr
+
+VarDefs ::= Funcs
+
+Expr ::= "if " Expr " then" Env " else" Env
+       | CompOps
+
+CompOps ::= // To be continued.
