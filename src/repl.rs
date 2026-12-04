@@ -1,4 +1,7 @@
-use std::io::{self, BufRead, Write};
+use std::collections::HashSet;
+
+use rustyline::error::ReadlineError;
+use rustyline::DefaultEditor;
 
 use crate::ad::{run_with_ad_mode_and_inputs, synthesize_symbolic_derivatives, AdMode};
 use crate::lexer;
@@ -6,7 +9,7 @@ use crate::parser::{self, FuncDefKind, Program};
 use crate::seman;
 
 pub struct ReplSession {
-    history: Vec<String>,
+    history: Vec<(Option<String>, String)>,
     mode: AdMode,
 }
 
@@ -46,7 +49,7 @@ impl ReplSession {
         let parts: Vec<&str> = cmd.split_whitespace().collect();
         match parts[0] {
             ":help" | ":h" => Ok(Some(
-                "Commands:\n  <def>              Define function or trust_me rule (e.g. f(x) = x^2)\n  <expr>             Evaluate expression (e.g. df(f, x)(3.0))\n  :mode symbolic|dual Switch AD engine\n  :hir               Show current lowered HIR\n  :derivs            Show DerivativeTable\n  :reset             Clear session definitions\n  :quit              Exit REPL"
+                "Commands:\n  <def>               Define or redefine function / trust_me rule\n  <expr>              Evaluate expression (e.g. df(f, x)(3.0))\n  :mode symbolic|dual Switch AD engine\n  :defs               List active definitions in session\n  :hir                Show current lowered HIR\n  :derivs             Show DerivativeTable\n  :reset              Clear session definitions\n  :quit               Exit REPL"
                     .to_string(),
             )),
             ":mode" => match parts.get(1).copied() {
@@ -60,6 +63,14 @@ impl ReplSession {
                 }
                 _ => Err("Usage: :mode symbolic | dual".to_string()),
             },
+            ":defs" => {
+                if self.history.is_empty() {
+                    Ok(Some("(no active definitions)".to_string()))
+                } else {
+                    let lines: Vec<&str> = self.history.iter().map(|(_, src)| src.as_str()).collect();
+                    Ok(Some(lines.join("\n")))
+                }
+            }
             ":hir" => {
                 let mut hir = self.build_hir(None)?;
                 synthesize_symbolic_derivatives(&mut hir, self.mode);
@@ -97,9 +108,42 @@ impl ReplSession {
             FuncDefKind::TrustMeDeriv { .. } => false,
         });
 
-        let mut candidate_history = self.history.clone();
-        candidate_history.push(raw.to_string());
-        let combined = candidate_history.join("\n");
+        let defined_keys: HashSet<String> = prog
+            .defs
+            .iter()
+            .filter_map(|d| match &d.kind {
+                FuncDefKind::Function { name, .. } if name != "output" => {
+                    Some(format!("fn:{}", name))
+                }
+                FuncDefKind::TrustMeDeriv { target, wrt, .. } => {
+                    Some(format!("trust:{}:{}", target, wrt))
+                }
+                _ => None,
+            })
+            .collect();
+
+        let mut candidate_history: Vec<(Option<String>, String)> = self
+            .history
+            .iter()
+            .filter(|(key, _)| match key {
+                Some(k) => !defined_keys.contains(k),
+                None => true,
+            })
+            .cloned()
+            .collect();
+
+        let entry_key = if defined_keys.len() == 1 {
+            defined_keys.into_iter().next()
+        } else {
+            None
+        };
+        candidate_history.push((entry_key, raw.to_string()));
+
+        let combined = candidate_history
+            .iter()
+            .map(|(_, s)| s.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
 
         let tokens = lexer::tokenize(&combined).map_err(|e| e.to_string())?;
         let full_prog = parser::parse(&tokens).map_err(|e| e.to_string())?;
@@ -118,7 +162,12 @@ impl ReplSession {
     fn eval_transient_output(&self, expr_prog: &Program) -> Result<Option<String>, String> {
         let mut combined_defs = Vec::new();
         if !self.history.is_empty() {
-            let hist_src = self.history.join("\n");
+            let hist_src = self
+                .history
+                .iter()
+                .map(|(_, s)| s.as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
             let hist_tokens = lexer::tokenize(&hist_src).map_err(|e| e.to_string())?;
             let hist_prog = parser::parse(&hist_tokens).map_err(|e| e.to_string())?;
             combined_defs.extend(hist_prog.defs);
@@ -137,7 +186,7 @@ impl ReplSession {
     }
 
     fn build_hir(&self, extra: Option<&str>) -> Result<seman::HirProgram, String> {
-        let mut parts = self.history.clone();
+        let mut parts: Vec<String> = self.history.iter().map(|(_, s)| s.clone()).collect();
         if let Some(e) = extra {
             parts.push(e.to_string());
         }
@@ -153,29 +202,46 @@ impl ReplSession {
 
 pub fn run_repl(initial_mode: AdMode) {
     println!(
-        "Shisui REPL (AD mode: {:?}). Type :help for commands, :quit to exit.",
+        "Shisui REPL (AD mode: {:?}). Type :help for commands, :quit or Ctrl-D to exit.",
         initial_mode
     );
     let mut session = ReplSession::new(initial_mode);
-    let stdin = io::stdin();
-    let mut line = String::new();
+    let mut rl = DefaultEditor::new().expect("failed to initialize line editor");
+    let history_path = std::env::var("HOME")
+        .ok()
+        .map(|h| format!("{}/.shisui_history", h));
+    if let Some(ref path) = history_path {
+        let _ = rl.load_history(path);
+    }
 
     loop {
-        print!("shisui> ");
-        let _ = io::stdout().flush();
-        line.clear();
-        match stdin.lock().read_line(&mut line) {
-            Ok(0) => break,
-            Ok(_) => match session.eval_input(&line) {
-                Ok(Some(msg)) => println!("{}", msg),
-                Ok(None) => {}
-                Err(err) => eprintln!("{}", err),
-            },
+        match rl.readline("shisui> ") {
+            Ok(line) => {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() {
+                    let _ = rl.add_history_entry(trimmed);
+                }
+                match session.eval_input(&line) {
+                    Ok(Some(msg)) => println!("{}", msg),
+                    Ok(None) => {}
+                    Err(err) => eprintln!("{}", err),
+                }
+            }
+            Err(ReadlineError::Interrupted) => {
+                println!("^C");
+            }
+            Err(ReadlineError::Eof) => {
+                break;
+            }
             Err(err) => {
-                eprintln!("I/O error: {}", err);
+                eprintln!("Readline error: {}", err);
                 break;
             }
         }
+    }
+
+    if let Some(ref path) = history_path {
+        let _ = rl.save_history(path);
     }
 }
 
@@ -184,11 +250,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn repl_persists_functions_and_evaluates_derivatives() {
+    fn repl_persists_and_redefines_functions() {
         let mut repl = ReplSession::new(AdMode::Symbolic);
         assert!(repl.eval_input("f(x) = x^3 + 2.0 * x").unwrap().is_none());
         assert!(repl.eval_input("df(f, x)(2.0)").unwrap().is_none());
+        assert!(repl.eval_input("f(x, y) = x + y").unwrap().is_none());
+        assert!(repl.eval_input("f(3.0, 4.0)").unwrap().is_none());
         assert!(repl.eval_input(":mode dual").unwrap().unwrap().contains("Dual"));
-        assert!(repl.eval_input("df(df(f, x), x)(2.0)").unwrap().is_none());
     }
 }
