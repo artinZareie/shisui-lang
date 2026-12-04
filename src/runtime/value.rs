@@ -1,5 +1,5 @@
 use std::fmt;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
@@ -15,7 +15,7 @@ pub struct Closure {
     pub name: String,
     pub params: Vec<SymbolId>,
     pub body: HirBlock,
-    pub env: Rc<Env>,
+    pub env: Weak<Env>,
 }
 
 #[derive(Debug, Clone)]
@@ -23,7 +23,7 @@ pub struct Thunk {
     pub symbol: SymbolId,
     pub name: String,
     pub body: HirBlock,
-    pub env: Rc<Env>,
+    pub env: Weak<Env>,
 }
 
 #[derive(Debug, Clone)]

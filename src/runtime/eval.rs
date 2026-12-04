@@ -144,7 +144,7 @@ impl<'a> Evaluator<'a> {
                             name: sym_info.name.clone(),
                             params: def.params.clone(),
                             body: block.clone(),
-                            env: Rc::clone(&root_env),
+                            env: Env::downgrade(&root_env),
                         });
                         self.global_env.define(def.symbol, Value::Closure(closure));
                     } else if sym_info.kind == SymbolKind::Builtin
@@ -169,7 +169,7 @@ impl<'a> Evaluator<'a> {
                             symbol: def.symbol,
                             name: sym_info.name.clone(),
                             body: block.clone(),
-                            env: Rc::clone(&root_env),
+                            env: Env::downgrade(&root_env),
                         });
                         self.global_env.define(def.symbol, Value::Thunk(thunk));
                     }
@@ -183,8 +183,12 @@ impl<'a> Evaluator<'a> {
     pub fn eval_block(&mut self, env: &Rc<Env>, block: &HirBlock) -> Result<Value, RuntimeError> {
         match block {
             HirBlock::Expr(expr) => self.eval_expr(env, expr),
-            HirBlock::Let { bindings, body, .. } => {
+            HirBlock::Let {
+                bindings, body, ..
+            } => {
                 let let_env = Env::extend(env);
+                let weak_let_env = Env::downgrade(&let_env);
+
                 for b in bindings {
                     let sym_info = self.program.symbols.get_symbol(b.symbol);
                     if let FuncBodyKind::Explicit(b_block) = &b.body {
@@ -193,7 +197,7 @@ impl<'a> Evaluator<'a> {
                                 symbol: b.symbol,
                                 name: sym_info.name.clone(),
                                 body: b_block.clone(),
-                                env: Rc::clone(&let_env),
+                                env: weak_let_env.clone(),
                             });
                             let_env.define(b.symbol, Value::Thunk(thunk));
                         } else {
@@ -202,14 +206,45 @@ impl<'a> Evaluator<'a> {
                                 name: sym_info.name.clone(),
                                 params: b.params.clone(),
                                 body: b_block.clone(),
-                                env: Rc::clone(&let_env),
+                                env: weak_let_env.clone(),
                             });
                             let_env.define(b.symbol, Value::Closure(closure));
                         }
                     }
                 }
-                self.eval_block(&let_env, body)
+
+                let res = self.eval_block(&let_env, body)?;
+                if Self::value_captures_env(&res, &let_env) {
+                    std::mem::forget(let_env);
+                }
+                Ok(res)
             }
+        }
+    }
+
+    fn value_captures_env(val: &Value, target_env: &Rc<Env>) -> bool {
+        match val {
+            Value::Closure(c) => {
+                let mut cur = c.env.upgrade();
+                while let Some(env_rc) = cur {
+                    if Rc::ptr_eq(&env_rc, target_env) {
+                        return true;
+                    }
+                    cur = env_rc.get_parent();
+                }
+                false
+            }
+            Value::Thunk(t) => {
+                let mut cur = t.env.upgrade();
+                while let Some(env_rc) = cur {
+                    if Rc::ptr_eq(&env_rc, target_env) {
+                        return true;
+                    }
+                    cur = env_rc.get_parent();
+                }
+                false
+            }
+            _ => false,
         }
     }
 
@@ -337,16 +372,20 @@ impl<'a> Evaluator<'a> {
     pub fn force_value(&mut self, val: Value) -> Result<Value, RuntimeError> {
         match val {
             Value::Thunk(thunk) => {
+                let thunk_env = thunk
+                    .env
+                    .upgrade()
+                    .unwrap_or_else(|| Rc::clone(&self.global_env));
                 if self.deriv_overrides.is_empty() {
-                    let key = (Rc::as_ptr(&thunk.env) as usize, thunk.symbol);
+                    let key = (Rc::as_ptr(&thunk_env) as usize, thunk.symbol);
                     if let Some(cached) = self.thunk_cache.get(&key) {
                         return Ok(cached.clone());
                     }
-                    let evaluated = self.eval_block(&thunk.env, &thunk.body)?;
+                    let evaluated = self.eval_block(&thunk_env, &thunk.body)?;
                     self.thunk_cache.insert(key, evaluated.clone());
                     Ok(evaluated)
                 } else {
-                    self.eval_block(&thunk.env, &thunk.body)
+                    self.eval_block(&thunk_env, &thunk.body)
                 }
             }
             other => Ok(other),
@@ -388,11 +427,19 @@ impl<'a> Evaluator<'a> {
                         span,
                     ));
                 }
-                let call_env = Env::extend(&closure.env);
+                let parent_env = closure
+                    .env
+                    .upgrade()
+                    .unwrap_or_else(|| Rc::clone(&self.global_env));
+                let call_env = Env::extend(&parent_env);
                 for (param_id, arg_val) in closure.params.iter().zip(args.iter()) {
                     call_env.define(*param_id, arg_val.clone());
                 }
-                self.eval_block(&call_env, &closure.body)
+                let res = self.eval_block(&call_env, &closure.body)?;
+                if Self::value_captures_env(&res, &call_env) {
+                    std::mem::forget(call_env);
+                }
+                Ok(res)
             }
 
             Value::AutoDerivFn { target, wrt, .. } => {
@@ -460,8 +507,7 @@ mod tests {
 
     #[test]
     fn evaluates_functions_and_reassigned_output() {
-        let src = "\
-f(x) = sin(x) * x + 2.0
+        let src = "f(x) = sin(x) * x + 2.0
 output = f(1.0)
 g(x) = let y = 2.0 * x
            z = y ^ x
@@ -476,13 +522,35 @@ output = g(1.5)";
 
     #[test]
     fn evaluates_input_and_trust_me_rule() {
-        let src = "\
-trust_me df(sin, x) = cos(x)
+        let src = "trust_me df(sin, x) = cos(x)
 output = let a = input
              b = input
          in df(sin, x)(a * b)";
         let outs = eval_src(src, &[2.0, 0.5]).unwrap();
         assert_eq!(outs.len(), 1);
         assert!((outs[0] - 1.0_f64.cos()).abs() < 1e-12);
+    }
+
+    #[test]
+    fn drops_non_escaping_let_env_without_leaking() {
+        let root = Env::new_root();
+        let weak_let = {
+            let let_env = Env::extend(&root);
+            let weak = Env::downgrade(&let_env);
+            let dummy_hir = HirBlock::Expr(Box::new(HirExpr {
+                kind: HirExprKind::FloatLit(1.0),
+                ty: crate::seman::Type::Real,
+                span: Span::new(0, 0, 1, 1),
+            }));
+            let thunk = Rc::new(Thunk {
+                symbol: SymbolId(0),
+                name: "x".to_string(),
+                body: dummy_hir,
+                env: weak.clone(),
+            });
+            let_env.define(SymbolId(0), Value::Thunk(thunk));
+            weak
+        };
+        assert!(weak_let.upgrade().is_none());
     }
 }

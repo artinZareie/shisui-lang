@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use crate::seman::SymbolId;
 
@@ -25,6 +25,14 @@ impl Env {
             parent: Some(Rc::clone(parent)),
             bindings: RefCell::new(HashMap::new()),
         })
+    }
+
+    pub fn downgrade(env: &Rc<Env>) -> Weak<Self> {
+        Rc::downgrade(env)
+    }
+
+    pub fn get_parent(&self) -> Option<Rc<Env>> {
+        self.parent.as_ref().map(Rc::clone)
     }
 
     pub fn define(&self, sym: SymbolId, val: Value) {
