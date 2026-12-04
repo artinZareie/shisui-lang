@@ -5,6 +5,7 @@ use std::process;
 use shisui::ad::{self, AdMode};
 use shisui::lexer;
 use shisui::parser;
+use shisui::repl;
 use shisui::seman;
 
 fn main() {
@@ -31,6 +32,17 @@ fn main() {
                     }
                 };
             }
+            arg if arg.starts_with("--ad=") => {
+                let val = &arg["--ad=".len()..];
+                mode = match val {
+                    "symbolic" => AdMode::Symbolic,
+                    "dual" => AdMode::Dual,
+                    other => {
+                        eprintln!("Unknown AD mode '{}'; expected 'symbolic' or 'dual'", other);
+                        process::exit(1);
+                    }
+                };
+            }
             "--dump-hir" => {
                 dump_hir = true;
             }
@@ -46,8 +58,8 @@ fn main() {
     }
 
     let Some(path) = path else {
-        eprintln!("Usage: {} <file.shi> [--ad symbolic|dual] [--dump-hir]", args[0]);
-        process::exit(1);
+        repl::run_repl(mode);
+        return;
     };
 
     let source = match fs::read_to_string(&path) {
