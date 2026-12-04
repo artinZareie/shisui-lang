@@ -1,0 +1,5 @@
+f(x, n) = if n == 1.0
+          then x
+          else x ^ n * df(f, x)(x, n - 1.0)
+
+output = f(2.0, 4.0)
