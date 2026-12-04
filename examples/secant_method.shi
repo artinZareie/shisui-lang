@@ -1,0 +1,22 @@
+# Secant method root-finder for an arbitrary function f(x)
+# Uses two initial guesses x0 and x1 and iterates until |f(x1)| < tol or max_iter is reached
+secant(f, x0, x1, tol, iter) =
+    let fx0 = f(x0)
+        fx1 = f(x1)
+    in if abs(fx1) < tol || iter <= 0
+       then x1
+       else let denom = fx1 - fx0
+            in if abs(denom) < 0.0000000000001
+               then x1
+               else let x2 = x1 - fx1 * (x1 - x0) / denom
+                    in secant(f, x1, x2, tol, iter - 1)
+
+# A complicated non-linear test function:
+# f(x) = e^(-0.2 * x) * sin(3 * x) + 0.5 * ln(x + 2) - 0.8
+complicated(x) = exp(-0.2 * x) * sin(3.0 * x) + 0.5 * ln(x + 2.0) - 0.8
+
+# Find a root starting near x0 = 0.2, x1 = 0.6
+root = secant(complicated, 0.2, 0.6, 0.0000000001, 100)
+
+output = root
+output = complicated(root)
