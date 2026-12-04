@@ -1,0 +1,13 @@
+height(t) = 100.0 + 20.0 * t - 4.9 * t^2
+velocity(t) = df(height, t)(t)
+accel(t) = df(df(height, t), t)(t)
+
+output = velocity(2.0)
+output = accel(2.0)
+
+loss(w) = (3.0 * w - 12.0)^2
+grad(w) = df(loss, w)(w)
+hess(w) = df(df(loss, w), w)(w)
+
+output = grad(2.0)
+output = 2.0 - grad(2.0) / hess(2.0)
