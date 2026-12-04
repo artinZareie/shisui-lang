@@ -51,7 +51,7 @@ For more information, please see [our wiki](https://github.com/artinZareie/shisu
 
 ## Contributing & License
 
-Contributions, bug reports, and ideas are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) and our [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). You can always enter a pull request and I will review it ASAP.
+Contributions, bug reports, and ideas are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) and our [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) (Will be added soon, they're not here yet, so change as you wish for now). You can always enter a pull request and I will review it ASAP.
 
 ## Licensing
 
